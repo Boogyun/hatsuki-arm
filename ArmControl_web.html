@@ -21,6 +21,7 @@
                font-size:13px; transition:0.25s; color:#03e9f4; border:1px solid #03e9f4; }
         .btn:hover { background:#03e9f4; color:#050505; box-shadow:0 0 10px #03e9f4; }
         .btn.green { color:#00D600; border-color:#00D600; }
+        .topbar .btn { white-space:nowrap; }
         .btn.green:hover { background:#00D600; color:#050505; box-shadow:0 0 10px #00D600; }
         .btn.amber { color:#ffaa00; border-color:#ffaa00; }
         .btn.amber:hover { background:#ffaa00; color:#050505; box-shadow:0 0 10px #ffaa00; }
@@ -51,6 +52,7 @@
         .jstop.off { color:#ffaa00; border-color:#ffaa00; }
         .jlim { width:46px; font-size:10px; color:#5f7f86; text-align:center; }
         #state { font-size:16px; font-weight:bold; margin-left:10px; }
+        .sglist { width:100%; height:200px; background:#0a1518; color:#ddd; border:1px solid #1a2a2e; font-family:Consolas,monospace; font-size:13px; }
         #poseList { width:100%; height:260px; background:#0a1518; color:#ddd; border:1px solid #1a2a2e;
                     font-family:'Consolas',monospace; font-size:13px; }
         .pbtns { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
@@ -95,6 +97,8 @@
         document.getElementById('addressSelect').appendChild(o); }</script>
     <button class="btn" onclick="enterAddress()">Enter Address</button>
     <span style="width:1px;height:18px;background:#1e2e33;"></span>
+    <button class="btn" style="color:#7ff0dc;border-color:#7ff0dc;font-weight:bold;" onclick="lockAll()" title="兩手 Dynamixel + 兩邊肩膀 AK + 腰部，全部停在目前位置出力">🔒 全部鎖住</button>
+    <button class="btn amber" onclick="relaxAll()" title="兩手 Dynamixel + 兩邊肩膀 AK 放鬆（腰部維持鎖住）">✋ 兩手放鬆</button>
     <button class="btn green" onclick="torqueOn()">上扭力（兩手 Dynamixel）</button>
     <button class="btn amber" onclick="torqueOff()">放鬆（用手擺）</button>
     <button class="ebig" onclick="eStopAll()" title="全部 AK + Dynamixel 立刻放鬆，不用確認">⛔ 緊急放鬆全部（Esc）</button>
@@ -136,32 +140,129 @@
     </div>
 </div>
 
-<div class="row" id="akRow"></div>
-
 <div class="row">
-    <div class="panel p-ak">
-        <div class="panel-title">AK（CAN ID 5）── 腰部左右轉 waist_yaw</div>
-        <div style="display:flex; flex-wrap:wrap; gap:22px; padding:6px 4px; font-size:16px;">
-            <span>位置 <b id="w5Pos" style="color:#ffaa00;">---</b></span>
-            <span>速度 <b id="w5Vel" style="color:#ffaa00;">---</b></span>
-            <span>力矩 <b id="w5Tor" style="color:#ffaa00;">---</b></span>
-            <span>溫度 <b id="w5Temp" style="color:#ffaa00;">---</b></span>
-            <span>狀態 <b id="w5St" style="color:#ffaa00;">---</b></span>
-            <span>開機後轉了 <b id="w5Delta" style="color:#00D600;">---</b></span>
-            <button class="btn" onclick="w5Zero()">從這裡開始算</button>
+    <div class="panel" style="border-color:#ff7eb6;">
+        <div class="panel-title" style="color:#ffb3d6;">🤟 手語庫（每個手語分開存，包含兩手 + 兩邊肩膀）</div>
+        <div style="display:flex;gap:16px;flex-wrap:wrap;">
+            <div style="flex:1;min-width:260px;">
+                <div class="aklbl" style="margin-bottom:4px;">① 手語清單</div>
+                <select id="signList" size="9" class="sglist" onchange="sgShowPoses()" ondblclick="sgPlay()"></select>
+                <div class="pbtns">
+                    <input id="sgNew" placeholder="新手語名稱，例如 謝謝" class="jnum" style="width:170px;text-align:left;">
+                    <button class="btn green" onclick="sgAdd()">＋ 新增</button>
+                    <button class="btn" onclick="sgRename()">改名</button>
+                    <button class="btn amber" onclick="sgDelete()">刪除這個手語</button>
+                </div>
+            </div>
+            <div style="flex:1.6;min-width:360px;">
+                <div class="aklbl" style="margin-bottom:4px;">② <span id="sgTitle">（先選一個手語）</span> 的姿勢</div>
+                <select id="sgPoseList" size="9" class="sglist" ondblclick="sgGoto()" onchange="segLoad()"></select>
+                <div class="pbtns">
+                    <button class="btn green" onclick="sgRecord()">● 記錄目前姿勢</button>
+                    <button class="btn" onclick="sgReplace()">用目前姿勢取代選取的</button>
+                    <button class="btn" onclick="sgGoto()">移到選取</button>
+                    <button class="btn" onclick="sgMove(-1)">▲</button>
+                    <button class="btn" onclick="sgMove(1)">▼</button>
+                    <button class="btn amber" onclick="sgDelPose()">刪除姿勢</button>
+                </div>
+                <div id="segBox" style="border:1px solid #3a2a35;border-radius:6px;padding:6px 8px;margin-top:4px;">
+                    <div class="aklbl" style="color:#ffb3d6;">↳ <span id="segTitle">選一個姿勢，設定「從上一個姿勢走到這裡」的軌跡</span></div>
+                    <div class="pbtns" style="gap:8px;align-items:center;">
+                        <span class="aklbl">路線</span>
+                        <select id="segMode" class="jnum" style="width:150px;text-align:left;" onchange="segUI()">
+                            <option value="joint">關節內插（最穩）</option>
+                            <option value="line">直線（手尖走直線）</option>
+                            <option value="arc">弧線（手尖畫弧）</option>
+                        </select>
+                        <span id="segArcBox" style="display:none;">
+                            <span class="aklbl">往</span>
+                            <select id="segDir" class="jnum" style="width:70px;"><option value="u">上</option><option value="d">下</option><option value="f">前</option><option value="o">外側</option><option value="i">內側</option></select>
+                            <span class="aklbl">拱起</span><input id="segBulge" class="jnum" type="number" value="60" step="10" style="width:60px;"><span class="aklbl">mm</span>
+                        </span>
+                        <span class="aklbl">時間</span><input id="segSec" class="jnum" type="number" value="1.5" min="0.3" step="0.1" style="width:60px;"><span class="aklbl">秒</span>
+                        <span class="aklbl">到了停</span><input id="segHold" class="jnum" type="number" value="0.3" min="0" step="0.1" style="width:60px;"><span class="aklbl">秒</span>
+                        <button class="btn green" onclick="segApply()">套用</button>
+                    </div>
+                </div>
+            </div>
         </div>
-        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:2px 4px 6px;">
-            <button class="btn" style="color:#00D600; border-color:#00D600;" onclick="w5Lock(true)">🔒 鎖住在目前位置</button>
-            <button class="btn amber" onclick="w5Lock(false)">✋ 放鬆</button>
-            <span class="jname" style="width:30px;">kp</span><input class="jnum" id="w5Kp" type="number" value="20" step="1" min="0" max="50">
-            <span class="jname" style="width:30px;">kd</span><input class="jnum" id="w5Kd" type="number" value="1" step="0.1" min="0" max="3">
-            <span id="w5LockInfo" style="color:#888; font-size:13px;"></span>
+        <div class="pbtns" style="gap:10px;align-items:center;">
+            <span class="aklbl">③ 移到第一個姿勢</span><input id="sgSec" class="jnum" type="number" value="2" min="0.5" step="0.5" style="width:60px;"><span class="aklbl">秒</span>
+            <span class="aklbl">速度</span>
+            <select id="sgSpeed" class="jnum" style="width:80px;"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option></select>
+            <button class="btn" onclick="sgPreview()">預覽軌跡</button>
+            <button class="btn green" onclick="sgPlay()">▶ 播放這個手語</button>
+            <button class="btn" onclick="sgPlayAll()">▶ 全部手語依序播放</button>
+            <button class="btn amber" onclick="play = null; sgRun = null; note('已停止')">■ 停止</button>
+            <span style="flex:1;"></span>
+            <button class="btn" onclick="sgExport()">下載全部（JSON）</button>
+            <button class="btn" onclick="document.getElementById('sgFile').click()">讀取 JSON</button>
+            <input id="sgFile" type="file" accept=".json" style="display:none" onchange="sgImport(this)">
         </div>
-        <div id="w5Hint" style="font-size:12px; color:#888; padding:0 4px 4px;">
-            「鎖住」= 停在按下時的位置出力撐住（不會轉動，driver 有軟啟動）。力矩讀數要確認型號後才準，位置是準的。
+        <div id="sgInfo" style="color:#999;font-size:12px;margin-top:4px;">
+            播放前：腰部鎖住 → 兩邊 AK 啟用 → 上扭力。肩膀只有在 AK 啟用時才會跟著動。每個手語會自動存在這台電腦的瀏覽器裡，換電腦請用「下載全部」。
         </div>
     </div>
 </div>
+
+<div class="row">
+    <div class="panel p-flow">
+        <div class="panel-title">Start → Goal（正逆運動學流程）── 左手 ｜ 右手</div>
+        <div class="pbtns" style="margin-bottom:6px;gap:12px;">
+            <span class="aklbl">路徑</span>
+            <select id="flowMode" class="jnum" style="width:220px;text-align:left;">
+                <option value="cart">笛卡兒直線（逆運動學）</option>
+                <option value="joint">關節空間內插</option>
+            </select>
+            <span class="aklbl">時間(s)</span><input id="flowT" class="jnum" type="number" value="5" min="1" step="0.5" style="width:60px;">
+            <span class="aklbl">點數</span><input id="flowN" class="jnum" type="number" value="50" min="5" step="5" style="width:60px;">
+            <label class="aklbl"><input type="checkbox" id="akLock"> 鎖定 AK（AK 不參與 IK，用固定角度）</label>
+            <span class="aklbl">固定角度</span><input id="akFixDeg" class="jnum" type="number" value="-29.6" step="0.5" style="width:70px;">
+            <button class="btn green" onclick="fRunBoth()">▶ 兩手同時執行</button>
+            <button class="btn amber" onclick="fStop('left'); fStop('right')">兩手停止</button>
+        </div>
+        <div class="flowgrid" id="flow2"></div>
+        <div style="display:none;">
+            <div id="fkNow"></div><div id="fkBoth"></div><div id="flowInfo"></div><div id="planInfo"></div>
+            <input id="tgtX"><input id="tgtY"><input id="tgtZ">
+        </div>
+        <details style="margin-top:10px;" open>
+            <summary style="cursor:pointer;color:#7ee787;">世界座標設定（兩隻手共用一個原點）</summary>
+            <div style="color:#aaa;font-size:13px;margin:6px 0;">
+                原點 = 腰部 5 號馬達（左右旋轉，URDF 的 waist_yaw）<b>下表面的中心</b>（轉軸上、底座支柱頂端，離地 866 mm），X 往前、Y 往左、Z 往上。預設值已經照 hatsuki.urdf 填好：肩膀在原點後方 60 mm、左右 70 mm、上方 265 mm。腰部三顆馬達假設都在 0°。<br>
+                旋轉是這隻手的底座相對世界座標轉了幾度（依序繞 Z → Y → X）。都填 0 就等於這隻手自己的座標。
+            </div>
+            <table class="kin" style="max-width:820px;">
+                <tr><th>手</th><th>X (mm)</th><th>Y (mm)</th><th>Z (mm)</th><th>繞 X (°)</th><th>繞 Y (°)</th><th>繞 Z (°)</th></tr>
+                <tbody id="baseRows"></tbody>
+            </table>
+            <div class="pbtns"><button class="btn green" onclick="baseSave()">儲存世界座標</button>
+                <button class="btn amber" onclick="baseReset()">還原 URDF 預設</button></div>
+        </details>
+        <details style="margin-top:10px;">
+            <summary style="cursor:pointer;color:#c792ea;">關節表（來自 hatsuki.urdf）── <span id="dhArmName">左手</span>：馬達對應、正負方向、零點</summary>
+            <div class="pbtns"><span class="aklbl">關節表顯示哪一隻手</span>
+                <select id="flowArm" class="jnum" style="width:100px;text-align:left;" onchange="flowArmChanged()">
+                    <option value="left">左手</option><option value="right">右手</option></select></div>
+            <div style="color:#aaa;font-size:13px;margin:6px 0;">
+                長度和轉軸都直接用 URDF 的數字（單位 mm）。URDF 的零點是「手臂往側邊平舉伸直（T 字）」。<br>
+                校正：把這隻手擺成 T 字 → 按「目前姿勢 = URDF 零點」→ 再逐顆「試轉 +20°」，看手轉的方向跟 URDF 一不一樣，不一樣就把正負改成 -1。
+            </div>
+            <table class="kin" style="margin-top:6px;">
+                <tr><th>#</th><th>URDF 關節</th><th>馬達</th><th>位移 xyz (mm)</th><th>轉軸</th><th>正負</th><th>零點偏移 (°)</th></tr>
+                <tbody id="dhRows"></tbody>
+            </table>
+            <div class="pbtns"><button class="btn" onclick="dhSave()">儲存</button>
+                <button class="btn green" onclick="urdfZeroHere()">目前姿勢 = URDF 零點（T 字）</button>
+                <button class="btn amber" onclick="dhReset()">還原預設</button></div>
+        </details>
+    </div>
+</div>
+
+<div class="row" id="akRow"></div>
+
+<div class="row" id="waistRow"></div>
+<div style="color:#888;font-size:12px;margin:4px 24px 10px;">腰部：「鎖住」= 停在按下時的位置出力撐住（driver 有軟啟動）。Esc 會一起放鬆。要加新的腰部馬達：改網頁裡的 WAIST，並把 ID 加進 start_arm.sh 的 AK_IDS。</div>
 
 <div class="row">
     <div class="panel" style="border-color:#7a5cff;">
@@ -205,85 +306,18 @@
 </div>
 
 <div class="row">
-    <div class="panel p-flow">
-        <div class="panel-title">Start → Goal（正逆運動學流程）</div>
-        <div class="pbtns" style="margin-bottom:8px;">
-            <span class="aklbl">要規劃哪一隻手</span>
-            <select id="flowArm" class="jnum" style="width:100px;text-align:left;" onchange="flowArmChanged()">
-                <option value="left">左手</option>
-                <option value="right">右手</option>
-            </select>
-            <span style="color:#888;font-size:12px;">（關節表、起點終點都是分開的；另一隻手不會動）</span>
+    <div class="panel" style="border-color:#c792ea;">
+        <div class="panel-title" style="color:#e0c3ff;">📐 T 字校正（左右手分開，也可以兩手一起）</div>
+        <div style="color:#aaa;font-size:13px;margin:2px 0 8px;line-height:1.7;">
+            1. 腰部先鎖住，兩隻手放鬆。2. 把要校正的手擺成 <b>T 字</b>：往側邊水平平舉、手肘手腕伸直，扶穩。3. 按下面的按鈕，馬上就存好。<br>
+            按下去時會檢查 AK 有沒有讀到；沒讀到就不會存（避免肩膀零點存錯）。只有手臂拆裝過才需要重做。
         </div>
-        <div class="flowgrid">
-            <div>
-                <div class="aklbl" style="margin-bottom:4px;">目前手尖位置（正向運動學）</div>
-                <div id="fkNow" class="akval" style="font-size:16px;">---</div>
-                <div id="fkBoth" style="font-family:Consolas;font-size:13px;color:#aaa;margin-top:2px;"></div>
-                <div class="pbtns">
-                    <button class="btn" onclick="flowRecord('start')">① 記錄起點</button>
-                    <button class="btn" onclick="flowRecord('goal')">② 記錄終點</button>
-                    <button class="btn" onclick="flowGo('start')">回到起點</button>
-                    <button class="btn" onclick="flowFromPose('start')">選取姿勢 → 起點</button>
-                    <button class="btn" onclick="flowFromPose('goal')">選取姿勢 → 終點</button>
-                </div>
-                <div class="pbtns">
-                    <span class="aklbl">輸入世界座標 (mm)</span>
-                    X<input id="tgtX" class="jnum" type="number" step="1">
-                    Y<input id="tgtY" class="jnum" type="number" step="1">
-                    Z<input id="tgtZ" class="jnum" type="number" step="1">
-                    <button class="btn" onclick="flowFromXYZ()">座標 → 終點</button>
-                    <button class="btn" onclick="fillXYZ()">填入目前手尖</button>
-                </div>
-                <div id="flowInfo" style="font-family:Consolas;font-size:13px;color:#ccc;white-space:pre;margin-top:6px;"></div>
-            </div>
-            <div>
-                <div class="pbtns">
-                    <span class="aklbl">路徑</span>
-                    <select id="flowMode" class="jnum" style="width:220px;text-align:left;">
-                        <option value="cart">笛卡兒直線（逆運動學）</option>
-                        <option value="joint">關節空間內插</option>
-                    </select>
-                    <label class="aklbl"><input type="checkbox" id="akLock" checked> 鎖定 AK（AK 不參與 IK，用固定角度）</label>
-                    <span class="aklbl">AK 固定角度</span><input id="akFixDeg" class="jnum" type="number" value="-29.6" step="0.5" style="width:70px;">
-                    <span class="aklbl">時間(s)</span><input id="flowT" class="jnum" type="number" value="5" min="1" step="0.5" style="width:60px;">
-                    <span class="aklbl">點數</span><input id="flowN" class="jnum" type="number" value="50" min="5" step="5" style="width:60px;">
-                </div>
-                <div class="pbtns">
-                    <button class="btn" onclick="flowPlan()">③ 規劃 / 預覽</button>
-                    <button class="btn green" onclick="flowRun()">④ ▶ 執行</button>
-                    <button class="btn amber" onclick="flow=null">停止</button>
-                </div>
-                <div id="planInfo" style="font-family:Consolas;font-size:13px;color:#ccc;white-space:pre;margin-top:6px;"></div>
-            </div>
+        <div class="pbtns" style="gap:12px;">
+            <button class="btn green" style="height:40px;font-size:15px;" onclick="tposeCal(['left'])">📐 左手 T 字校正</button>
+            <button class="btn green" style="height:40px;font-size:15px;" onclick="tposeCal(['right'])">📐 右手 T 字校正</button>
+            <button class="btn" style="height:40px;font-size:15px;" onclick="tposeCal(['left','right'])">📐 兩手一起校正</button>
         </div>
-        <details style="margin-top:10px;" open>
-            <summary style="cursor:pointer;color:#7ee787;">世界座標設定（兩隻手共用一個原點）</summary>
-            <div style="color:#aaa;font-size:13px;margin:6px 0;">
-                原點 = 腰部 5 號馬達（左右旋轉，URDF 的 waist_yaw）<b>下表面的中心</b>（轉軸上、底座支柱頂端，離地 866 mm），X 往前、Y 往左、Z 往上。預設值已經照 hatsuki.urdf 填好：肩膀在原點後方 60 mm、左右 70 mm、上方 265 mm。腰部三顆馬達假設都在 0°。<br>
-                旋轉是這隻手的底座相對世界座標轉了幾度（依序繞 Z → Y → X）。都填 0 就等於這隻手自己的座標。
-            </div>
-            <table class="kin" style="max-width:820px;">
-                <tr><th>手</th><th>X (mm)</th><th>Y (mm)</th><th>Z (mm)</th><th>繞 X (°)</th><th>繞 Y (°)</th><th>繞 Z (°)</th></tr>
-                <tbody id="baseRows"></tbody>
-            </table>
-            <div class="pbtns"><button class="btn green" onclick="baseSave()">儲存世界座標</button>
-                <button class="btn amber" onclick="baseReset()">還原 URDF 預設</button></div>
-        </details>
-        <details style="margin-top:10px;">
-            <summary style="cursor:pointer;color:#c792ea;">關節表（來自 hatsuki.urdf）── <span id="dhArmName">左手</span>：馬達對應、正負方向、零點</summary>
-            <div style="color:#aaa;font-size:13px;margin:6px 0;">
-                長度和轉軸都直接用 URDF 的數字（單位 mm）。URDF 的零點是「手臂往側邊平舉伸直（T 字）」。<br>
-                校正：把這隻手擺成 T 字 → 按「目前姿勢 = URDF 零點」→ 再逐顆「試轉 +20°」，看手轉的方向跟 URDF 一不一樣，不一樣就把正負改成 -1。
-            </div>
-            <table class="kin" style="margin-top:6px;">
-                <tr><th>#</th><th>URDF 關節</th><th>馬達</th><th>位移 xyz (mm)</th><th>轉軸</th><th>正負</th><th>零點偏移 (°)</th></tr>
-                <tbody id="dhRows"></tbody>
-            </table>
-            <div class="pbtns"><button class="btn" onclick="dhSave()">儲存</button>
-                <button class="btn green" onclick="urdfZeroHere()">目前姿勢 = URDF 零點（T 字）</button>
-                <button class="btn amber" onclick="dhReset()">還原預設</button></div>
-        </details>
+        <div id="tposeInfo" style="font-family:Consolas;font-size:13px;color:#ccc;white-space:pre;margin-top:8px;"></div>
     </div>
 </div>
 
@@ -452,10 +486,12 @@ function connectRos() {
             new ROSLIB.Topic({ ros, name: k.ns + '/state', messageType: 'std_msgs/msg/Float64MultiArray',
                                throttle_rate: 50 }).subscribe(m => { k.state = m.data; k.t = Date.now(); });
         });
-        W5.srv = new ROSLIB.Service({ ros, name: '/ak5/enable', serviceType: 'std_srvs/srv/SetBool' });
-        W5.pub = new ROSLIB.Topic({ ros, name: '/ak5/command', messageType: 'std_msgs/msg/Float64MultiArray' });
-        new ROSLIB.Topic({ ros, name: '/ak5/state', messageType: 'std_msgs/msg/Float64MultiArray', throttle_rate: 50 })
-            .subscribe(m => { W5.state = m.data; W5.t = Date.now(); if (W5.ref === null) W5.ref = m.data[0]; });
+        WAIST.forEach(w => {
+            w.srv = new ROSLIB.Service({ ros, name: '/ak' + w.id + '/enable', serviceType: 'std_srvs/srv/SetBool' });
+            w.pub = new ROSLIB.Topic({ ros, name: '/ak' + w.id + '/command', messageType: 'std_msgs/msg/Float64MultiArray' });
+            new ROSLIB.Topic({ ros, name: '/ak' + w.id + '/state', messageType: 'std_msgs/msg/Float64MultiArray', throttle_rate: 50 })
+                .subscribe(m => { w.state = m.data; w.t = Date.now(); if (w.ref === null) w.ref = m.data[0]; });
+        });
         new ROSLIB.Topic({ ros, name: '/joint_states', messageType: 'sensor_msgs/msg/JointState',
                            throttle_rate: 50 }).subscribe(onState);
     });
@@ -497,6 +533,28 @@ function torqueOn() {
     if (bad.length) { alert('⚠ 這些馬達目前角度超出範圍，開扭力會被硬拉回去：' + bad.join('、') + '　先用手轉回範圍內'); return; }
     syncSliders(); callTorque(true);
 }
+// 一鍵：兩手 Dynamixel + 兩邊肩膀 AK + 腰部，全部停在目前位置
+function lockAll() {
+    if (!gotState) { alert('還沒收到 /joint_states，dxl_driver 有沒有開？'); return; }
+    const bad = outOfRange();
+    if (bad.length) { alert('⚠ 這些馬達目前角度超出範圍，鎖住會被硬拉回去：' + bad.join('、') + '　先用手轉回範圍內'); return; }
+    syncSliders(); callTorque(true);
+    const miss = [];
+    AK.forEach((k, n) => {
+        if (!k.srv || !k.state || Date.now() - (k.t || 0) > 1000) { miss.push('AK' + k.id); return; }
+        akSync(n);
+        k.srv.callService(new ROSLIB.ServiceRequest({ data: true }), () => { k.on = true; }, () => {});
+    });
+    wLockAllFresh();
+    note('🔒 全部鎖在目前位置' + (miss.length ? '（' + miss.join('、') + ' 沒讀到，沒鎖）' : ''), 3000);
+}
+function relaxAll() {
+    if (!twoStep('relaxAll', '⚠ 兩隻手（含肩膀）都會放鬆、因重力往下掉，請先扶好')) return;
+    play = null; flow = null; traj = null; FLOWS.left = FLOWS.right = null; if (typeof sgRun !== 'undefined') sgRun = null;
+    callTorque(false);
+    AK.forEach(k => { k.on = false; if (k.srv) k.srv.callService(new ROSLIB.ServiceRequest({ data: false }), () => {}, () => {}); });
+    note('✋ 兩手已放鬆（腰部維持原狀）');
+}
 function torqueOff() {
     if (twoStep('dxlOff', '⚠ 兩隻手的 Dynamixel 都會放鬆、因重力往下掉，請先扶好')) {
         play = null; flow = null; callTorque(false); note('Dynamixel 已放鬆');
@@ -529,43 +587,80 @@ function clampNum(i) {
     num(i).value = v; sl(i).value = v; touched.add(i);
 }
 
-// ───────── 腰部 AK5（只讀）─────────
-const W5 = { srv: null, pub: null, state: null, t: 0, ref: null, lock: null };
-function w5Lock(on) {
-    if (!W5.srv) { alert('尚未連線 rosbridge'); return; }
+// ───────── 腰部 AK（可以有好幾顆）─────────
+// 要加新的腰部馬達：在這裡加一行，並把 ID 加進 start_arm.sh 的 AK_IDS
+const WAIST = [
+    { id: 5, name: '腰部左右轉 waist_yaw' },
+    { id: 4, name: '腰部前後彎 waist_pitch' },
+    { id: 3, name: '腰部左右彎 waist_roll' },
+].map(w => Object.assign(w, { srv: null, pub: null, state: null, t: 0, ref: null, lock: null, lockT: 0 }));
+const wEl = (k, id) => document.getElementById('w' + id + k);
+function waistBuild() {
+    document.getElementById('waistRow').innerHTML = WAIST.map(w => `
+    <div class="panel p-ak">
+        <div class="panel-title">AK（CAN ID ${w.id}）── ${w.name}</div>
+        <div style="display:flex; flex-wrap:wrap; gap:18px; padding:6px 4px; font-size:15px;">
+            <span>位置 <b id="w${w.id}Pos" style="color:#ffaa00;">---</b></span>
+            <span>力矩 <b id="w${w.id}Tor" style="color:#ffaa00;">---</b></span>
+            <span>溫度 <b id="w${w.id}Temp" style="color:#ffaa00;">---</b></span>
+            <span>狀態 <b id="w${w.id}St" style="color:#ffaa00;">---</b></span>
+            <span>轉了 <b id="w${w.id}Delta" style="color:#00D600;">---</b></span>
+            <button class="btn" onclick="wZero(${w.id})">從這裡開始算</button>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:2px 4px 6px;">
+            <button class="btn" style="color:#00D600; border-color:#00D600;" onclick="wLock(${w.id}, true)">🔒 鎖住</button>
+            <button class="btn amber" onclick="wLock(${w.id}, false)">✋ 放鬆</button>
+            <span class="jname" style="width:24px;">kp</span><input class="jnum" id="w${w.id}Kp" type="number" value="30" step="1" min="0" max="50" style="width:60px;">
+            <span class="jname" style="width:24px;">kd</span><input class="jnum" id="w${w.id}Kd" type="number" value="1" step="0.1" min="0" max="3" style="width:60px;">
+            <span id="w${w.id}LockInfo" style="color:#888; font-size:13px;"></span>
+        </div>
+        <div id="w${w.id}Hint" style="font-size:12px; color:#888; padding:0 4px 4px;"></div>
+    </div>`).join('');
+}
+waistBuild();
+const wOf = id => WAIST.find(w => w.id === id);
+function wFresh(w) { return w.state && Date.now() - w.t < 1000; }
+function wLock(id, on) {
+    const w = wOf(id);
+    if (!w.srv) { alert('尚未連線 rosbridge'); return; }
     if (on) {
-        if (!W5.state || Date.now() - W5.t > 1000) { alert('收不到 /ak5/state，AK_IDS 要有 5'); return; }
-        W5.lock = W5.state[0]; W5.lockT = Date.now();            // 目標 = 按下時的位置
-        W5.srv.callService(new ROSLIB.ServiceRequest({ data: true }),
-            r => note(r.success ? '🔒 腰部鎖住在 ' + (W5.lock * R2D).toFixed(1) + '°' : '腰部啟用失敗：' + r.message),
-            e => { W5.lock = null; alert('呼叫 /ak5/enable 失敗：' + e); });
+        if (!wFresh(w)) { alert('收不到 /ak' + id + '/state，start_arm.sh 的 AK_IDS 要有 ' + id); return; }
+        w.lock = w.state[0]; w.lockT = Date.now();
+        w.srv.callService(new ROSLIB.ServiceRequest({ data: true }),
+            r => note(r.success ? '🔒 ' + w.name + ' 鎖在 ' + (w.lock * R2D).toFixed(1) + '°' : '啟用失敗：' + r.message),
+            e => { w.lock = null; alert('呼叫 /ak' + id + '/enable 失敗：' + e); });
     } else {
-        W5.lock = null;
-        W5.srv.callService(new ROSLIB.ServiceRequest({ data: false }), () => note('✋ 腰部已放鬆'), () => {});
+        w.lock = null;
+        w.srv.callService(new ROSLIB.ServiceRequest({ data: false }), () => note('✋ ' + w.name + ' 已放鬆'), () => {});
     }
 }
+function wLockAllFresh() { WAIST.forEach(w => { if (wFresh(w) && w.lock === null) wLock(w.id, true); }); }
+function wRelaxAll() { WAIST.forEach(w => { w.lock = null; if (w.srv) w.srv.callService(new ROSLIB.ServiceRequest({ data: false }), () => {}, () => {}); }); }
+function wZero(id) { const w = wOf(id); if (w.state) { w.ref = w.state[0]; note('從目前位置開始算'); } }
 setInterval(() => {                                             // 鎖住期間持續送「停在原地」
-    if (W5.lock === null || !W5.pub) return;
-    if (W5.state && W5.state[4] < 0.5 && Date.now() - W5.lockT > 1500) { W5.lock = null; return; }   // driver 那邊被放鬆了
-    const kp = Math.min(50, Math.max(0, parseFloat(document.getElementById('w5Kp').value) || 0));
-    const kd = Math.min(3, Math.max(0, parseFloat(document.getElementById('w5Kd').value) || 0));
-    W5.pub.publish(new ROSLIB.Message({ data: [W5.lock, 0, kp, kd, 0] }));
+    WAIST.forEach(w => {
+        if (w.lock === null || !w.pub) return;
+        if (w.state && w.state[4] < 0.5 && Date.now() - w.lockT > 1500) { w.lock = null; return; }
+        const kp = Math.min(50, Math.max(0, parseFloat(wEl('Kp', w.id).value) || 0));
+        const kd = Math.min(3, Math.max(0, parseFloat(wEl('Kd', w.id).value) || 0));
+        w.pub.publish(new ROSLIB.Message({ data: [w.lock, 0, kp, kd, 0] }));
+    });
 }, 50);
-function w5Zero() { if (W5.state) { W5.ref = W5.state[0]; note('腰部：從目前位置開始算'); } }
 setInterval(() => {
-    const fresh = W5.state && Date.now() - W5.t < 1000;
-    const set = (id, v) => document.getElementById(id).textContent = v;
-    if (!fresh) {
-        ['w5Pos', 'w5Vel', 'w5Tor', 'w5Temp', 'w5St', 'w5Delta'].forEach(id => set(id, '---'));
-        document.getElementById('w5Hint').innerHTML = '⚠ 沒收到 /ak5/state：<code>start_arm.sh</code> 的 AK_IDS 要有 5（例如 <code>[30,20,5]</code>），腰部馬達要通電';
-        return;
-    }
-    const [p, v, t, temp, on] = W5.state;
-    set('w5Pos', (p * R2D).toFixed(1) + '°'); set('w5Vel', v.toFixed(2) + ' rad/s'); set('w5Tor', t.toFixed(2) + ' Nm');
-    set('w5Temp', temp.toFixed(0) + ' °C'); set('w5St', on > 0.5 ? '🔒 鎖住' : '✋ 放鬆');
-    document.getElementById('w5LockInfo').textContent = W5.lock !== null ? '鎖在 ' + (W5.lock * R2D).toFixed(1) + '°（偏差 ' + ((p - W5.lock) * R2D).toFixed(1) + '°）' : '';
-    set('w5Delta', ((p - W5.ref) * R2D >= 0 ? '+' : '') + ((p - W5.ref) * R2D).toFixed(1) + '°');
-    document.getElementById('w5Hint').textContent = '「鎖住」= 停在按下時的位置出力撐住（不會轉動，driver 有軟啟動）。力矩讀數要確認型號後才準，位置是準的。Esc 會一起放鬆。';
+    WAIST.forEach(w => {
+        const set = (k, v) => wEl(k, w.id).textContent = v;
+        if (!wFresh(w)) {
+            ['Pos', 'Tor', 'Temp', 'St', 'Delta'].forEach(k => set(k, '---')); set('LockInfo', '');
+            wEl('Hint', w.id).innerHTML = '⚠ 沒收到 /ak' + w.id + '/state：start_arm.sh 的 AK_IDS 要有 ' + w.id + '，馬達要通電';
+            return;
+        }
+        const [p, v, t, temp, on] = w.state;
+        set('Pos', (p * R2D).toFixed(1) + '°'); set('Tor', t.toFixed(2) + ' Nm'); set('Temp', temp.toFixed(0) + ' °C');
+        set('St', on > 0.5 ? '🔒 鎖住' : '✋ 放鬆');
+        set('Delta', ((p - w.ref) * R2D >= 0 ? '+' : '') + ((p - w.ref) * R2D).toFixed(1) + '°');
+        set('LockInfo', w.lock !== null ? '鎖在 ' + (w.lock * R2D).toFixed(1) + '°（偏差 ' + ((p - w.lock) * R2D).toFixed(1) + '°）' : '');
+        wEl('Hint', w.id).textContent = '';
+    });
 }, 200);
 
 // ───────── 干擾測試 ─────────
@@ -641,12 +736,11 @@ async function crossTest(n) {
 }
 
 function eStopAll() {
-    play = null; flow = null; traj = null; torque = false;
+    play = null; flow = null; traj = null; FLOWS.left = FLOWS.right = null; sgRun = null; torque = false;
     if (estopPub) estopPub.publish(new ROSLIB.Message({}));          // 新版 driver：一個訊息全部放鬆
     if (torqueSrv) torqueSrv.callService(new ROSLIB.ServiceRequest({ data: false }), () => {}, () => {});   // 舊版備援
     AK.forEach(k => { k.on = false; if (k.srv) k.srv.callService(new ROSLIB.ServiceRequest({ data: false }), () => {}, () => {}); });
-    W5.lock = null;
-    if (W5.srv) W5.srv.callService(new ROSLIB.ServiceRequest({ data: false }), () => {}, () => {});
+    wRelaxAll();
     if (!estopPub) alert('⚠ 沒連上 rosbridge，網頁停不了！請直接關電源');
     else note('⛔ 緊急停止：全部馬達已放鬆', 5000);
 }
@@ -674,7 +768,7 @@ function dxlToggle(i) {
 }
 
 function estop() {
-    play = null; flow = null; traj = null; syncSliders();
+    play = null; flow = null; traj = null; FLOWS.left = FLOWS.right = null; sgRun = null; syncSliders();
     if (torque) send(cur, true);
     AK.forEach((k, n) => { if (k.on) { akSync(n); akSend(n); } });
 }
@@ -813,6 +907,29 @@ function urdfZeroHere() {
     if (!gotState) { alert('還沒收到 /joint_states'); return; }
     dhRead(); armMotors(a).forEach((m, i) => DH[a][i].off = +(q[m] || 0).toFixed(1)); dhBuild();
     alert('已把目前角度設成零點（還沒儲存，確認後按「儲存」）');
+}
+// ───────── T 字校正（不用切換「要規劃哪一隻手」）─────────
+const TPOSE_EXPECT = { left: [-48, 793, 191], right: [-48, -793, 191] };
+function tposeCal(arms) {
+    if (!gotState) { alert('還沒收到 /joint_states（Dynamixel），先確認 Connected、DXL 有開'); return; }
+    const bad = arms.filter(a => { const k = akOf(a); return !k.state || Date.now() - (k.t || 0) > 1000; });
+    if (bad.length) { alert(bad.map(a => ARMS[a].name + '（AK' + ARMS[a].ak + '）').join('、') + ' 沒有讀到 AK 的位置，肩膀零點會存錯，先讓 AK 連上再校正'); return; }
+    const lines = [];
+    arms.forEach(a => {
+        const k = akOf(a), q = {};
+        ARMS[a].labels.forEach(l => q[l] = cur[idxOf(l)]);
+        q['AK' + k.id] = k.state[0] * R2D;                       // 直接用 AK 實際讀數，不管「鎖定 AK」
+        armMotors(a).forEach((m, i) => DH[a][i].off = +(q[m] || 0).toFixed(1));
+        try { localStorage.setItem(dhKey(a), JSON.stringify(DH[a])); } catch (e) {}
+        lines.push(ARMS[a].name + ' ✅ 已儲存　零點：' + armMotors(a).map((m, i) => m + ' ' + DH[a][i].off.toFixed(1) + '°').join('  '));
+    });
+    if (arms.includes(flowArm())) dhBuild();
+    document.getElementById('akLock').checked = false;
+    lines.push('', '現在手還擺著 T 字的話，下面的「目前手尖」應該就是 URDF 的 T 字位置：');
+    ARM_KEYS.forEach(a => lines.push('  ' + ARMS[a].name + '：' + fmtP(fk(nowQ(a), a)) + '　（T 字應該是 ' + fmtP(TPOSE_EXPECT[a]) + '）'));
+    lines.push('', '下一步：到「轉軸確認」逐顆「試轉 +20°」，方向反了就把那顆的正負改成 −1。');
+    document.getElementById('tposeInfo').textContent = lines.join('\n');
+    note(arms.map(a => ARMS[a].name).join('、') + ' T 字校正完成');
 }
 function dhReset() { const a = flowArm(); DH[a] = jointDefault(a); dhBuild(); try { localStorage.removeItem(dhKey(a)); } catch (e) {} }
 dhBuild();
@@ -1067,8 +1184,125 @@ function trajTick() {
     return true;
 }
 
+// ───────── 左右手各自的 Start → Goal ─────────
+const FLOWS = { left: null, right: null };
+const PLANS = { left: null, right: null };
+const fmtQa = (q, a) => armMotors(a).map(m => m + ':' + (q[m] || 0).toFixed(1)).join('  ');
+const fe = (id, a) => document.getElementById(id + '_' + a);
+function fBuild() {
+    document.getElementById('flow2').innerHTML = ARM_KEYS.map(a => `
+      <div style="border:1px solid #233;border-radius:6px;padding:8px 10px;">
+        <div style="font-size:16px;color:${a === 'left' ? '#00e5ff' : '#ffaa00'};margin-bottom:4px;">${ARMS[a].name}（AK${ARMS[a].ak} + ${ARMS[a].labels[0]}~${ARMS[a].labels[4]}）</div>
+        <div class="aklbl">目前手尖位置</div>
+        <div id="fkNow_${a}" class="akval" style="font-size:16px;">---</div>
+        <div class="pbtns">
+          <button class="btn" onclick="fRecord('${a}','start')">① 記錄起點</button>
+          <button class="btn" onclick="fRecord('${a}','goal')">② 記錄終點</button>
+          <button class="btn" onclick="fGo('${a}','start')">回到起點</button>
+          <button class="btn" onclick="fFromPose('${a}','start')">選取姿勢 → 起點</button>
+          <button class="btn" onclick="fFromPose('${a}','goal')">選取姿勢 → 終點</button>
+        </div>
+        <div class="pbtns">
+          <span class="aklbl">世界座標 (mm)</span>
+          X<input id="tgtX_${a}" class="jnum" type="number" step="1" style="width:70px;">
+          Y<input id="tgtY_${a}" class="jnum" type="number" step="1" style="width:70px;">
+          Z<input id="tgtZ_${a}" class="jnum" type="number" step="1" style="width:70px;">
+          <button class="btn" onclick="fFromXYZ('${a}')">座標 → 終點</button>
+          <button class="btn" onclick="fFill('${a}')">填入目前手尖</button>
+        </div>
+        <div id="flowInfo_${a}" style="font-family:Consolas;font-size:13px;color:#ccc;white-space:pre;margin-top:4px;"></div>
+        <div class="pbtns">
+          <button class="btn" onclick="fPlan('${a}')">③ 規劃 / 預覽</button>
+          <button class="btn green" onclick="fRun('${a}')">④ ▶ 執行</button>
+          <button class="btn amber" onclick="fStop('${a}')">停止</button>
+        </div>
+        <div id="planInfo_${a}" style="font-family:Consolas;font-size:13px;color:#ccc;white-space:pre;margin-top:4px;"></div>
+      </div>`).join('');
+    ARM_KEYS.forEach(fShow);
+}
+function fRecord(a, k) { const q = nowQ(a); FLOW[a][k] = { q, p: fk(q, a) }; PLANS[a] = null; fShow(a); }
+function fFromPose(a, k) {
+    const i = selIdx(); if (i < 0) { alert('先在姿勢清單點選一個姿勢'); return; }
+    const d = poses[i][1], q = nowQ(a);
+    ARMS[a].labels.forEach(l => { const j = idxOf(l); if (d[j] !== undefined) q[l] = d[j]; });
+    FLOW[a][k] = { q, p: fk(q, a) }; PLANS[a] = null; fShow(a);
+}
+function fFromXYZ(a) {
+    const t = ['tgtX', 'tgtY', 'tgtZ'].map(id => parseFloat(fe(id, a).value));
+    if (t.some(v => isNaN(v))) { alert('X、Y、Z 都要填'); return; }
+    const r = ik(t, nowQ(a), a);
+    if (r.err > 5) { alert(ARMS[a].name + '：這個座標搆不到（最接近差 ' + r.err.toFixed(0) + ' mm），換近一點的點'); return; }
+    FLOW[a].goal = { q: r.q, p: t }; PLANS[a] = null; fShow(a);
+}
+function fFill(a) { const p = fk(nowQ(a), a); ['tgtX', 'tgtY', 'tgtZ'].forEach((id, i) => fe(id, a).value = p[i].toFixed(0)); }
+function fShow(a) {
+    let t = '';
+    ['start', 'goal'].forEach(k => {
+        const P = FLOW[a][k];
+        t += (k === 'start' ? '起點 ' : '終點 ') + (P ? fmtP(P.p) + '\n  ' + fmtQa(P.q, a) : '（未記錄）') + '\n';
+    });
+    fe('flowInfo', a).textContent = t;
+}
+function fPlan(a) {
+    const S = FLOW[a].start, G = FLOW[a].goal, MS = armMotors(a);
+    if (!S || !G) { alert(ARMS[a].name + '：先記錄起點和終點'); return null; }
+    const N = Math.max(5, parseInt(flowN.value) || 50), mode = flowMode.value, pts = [];
+    let maxErr = 0, seed = Object.assign({}, S.q);
+    for (let i = 0; i <= N; i++) {
+        let s = i / N; s = s * s * (3 - 2 * s);
+        if (mode === 'joint') { const q = {}; MS.forEach(m => q[m] = S.q[m] + (G.q[m] - S.q[m]) * s); pts.push(q); }
+        else { const tgt = [0, 1, 2].map(j => S.p[j] + (G.p[j] - S.p[j]) * s); const r = ik(tgt, seed, a); seed = r.q; maxErr = Math.max(maxErr, r.err); pts.push(r.q); }
+    }
+    let maxJump = 0;
+    for (let i = 1; i < pts.length; i++) MS.forEach(m => maxJump = Math.max(maxJump, Math.abs(pts[i][m] - pts[i - 1][m])));
+    const ok = mode === 'joint' || maxErr < 5;
+    PLANS[a] = { pts, T: Math.max(1, parseFloat(flowT.value) || 5) };
+    fe('planInfo', a).textContent = (mode === 'cart' ? '笛卡兒直線（IK）' : '關節內插') + '  點數 ' + pts.length + '\n' +
+        (mode === 'cart' ? 'IK 最大誤差 ' + maxErr.toFixed(1) + ' mm ' + (ok ? '✅' : '⚠ 有點到不了') + '\n' : '') +
+        '相鄰點最大關節變化 ' + maxJump.toFixed(1) + '°' + (maxJump > 15 ? ' ⚠ 可能有跳動' : '') + '\n終點關節：\n  ' + fmtQa(pts[pts.length - 1], a);
+    return ok ? PLANS[a] : null;
+}
+function fReady(a) { const k = akOf(a); return torque && (k.on || akLocked(a)); }
+function fRun(a, silent) {
+    if (!silent && !fReady(a) && !twoStep('fRun' + a, ARMS[a].name + ' 的 Dynamixel 或 AK 沒全部啟用，只會動已啟用的部分')) return false;
+    const p = fPlan(a); if (!p) { alert(ARMS[a].name + '：路徑有問題，請看規劃結果'); return false; }
+    play = null; FLOWS[a] = { pts: p.pts, T: p.T * 1000, t0: performance.now() };
+    return true;
+}
+function fRunBoth() {
+    const nr = ARM_KEYS.filter(a => !fReady(a)).map(a => ARMS[a].name);
+    if (nr.length && !twoStep('fRunBoth', nr.join('、') + ' 的 Dynamixel 或 AK 沒全部啟用，只會動已啟用的部分')) return;
+    const ok = ARM_KEYS.map(a => fPlan(a));
+    if (ok.some(p => !p)) { alert('有一隻手的起點／終點沒記錄，或路徑有問題'); return; }
+    const t0 = performance.now(); play = null;
+    ARM_KEYS.forEach((a, i) => FLOWS[a] = { pts: ok[i].pts, T: ok[i].T * 1000, t0 });
+}
+function fStop(a) { FLOWS[a] = null; }
+function fGo(a, key) {
+    const P = FLOW[a][key]; if (!P) { alert('還沒記錄'); return; }
+    const S = nowQ(a), pts = [], MS = armMotors(a);
+    for (let i = 0; i <= 40; i++) { let s = i / 40; s = s * s * (3 - 2 * s); const q = {}; MS.forEach(m => q[m] = S[m] + (P.q[m] - S[m]) * s); pts.push(q); }
+    play = null; FLOWS[a] = { pts, T: 3000, t0: performance.now() };
+}
+fBuild();
+function flowsTick() {
+    let any = false;
+    ARM_KEYS.forEach(a => {
+        const F = FLOWS[a]; if (!F) return; any = true;
+        const k = Math.min(F.pts.length - 1, Math.floor((performance.now() - F.t0) / F.T * (F.pts.length - 1)));
+        const q = F.pts[k], n = AK.findIndex(x => x.arm === a);
+        ARMS[a].labels.forEach(l => setSlider(idxOf(l), q[l]));
+        if (AK[n].on && !akLocked(a)) { akEl('akSl', n).value = q['AK' + AK[n].id].toFixed(1); akEl('akNum', n).value = akEl('akSl', n).value; }
+        if (k >= F.pts.length - 1) FLOWS[a] = null;
+    });
+    if (any && torque) send(sliders());
+    return any;
+}
+
 function flowTick() {
+    if (sgTick()) return true;
     if (trajTick()) return true;
+    if (flowsTick()) return true;
     if (!flow) return false;
     const k = Math.min(flow.pts.length - 1, Math.floor((performance.now() - flow.t0) / flow.T * (flow.pts.length - 1)));
     const q = flow.pts[k], a = flow.arm, n = AK.findIndex(x => x.arm === a);
@@ -1086,7 +1320,8 @@ function refreshList() {
     poses.forEach(([n, d], i) => {
         const o = document.createElement('option');
         const f = arr => arr.map(v => v.toFixed(1)).join(', ');
-        o.value = i; o.textContent = (i + 1) + '. ' + n + ' : 左[' + f(d.slice(0, 5)) + ']' + (d.length > 5 ? ' 右[' + f(d.slice(5)) + ']' : '');
+        const akTxt = AK.map((k, j) => d[10 + j] == null ? '' : 'AK' + k.id + ' ' + d[10 + j].toFixed(1)).filter(Boolean).join(' ');
+        o.value = i; o.textContent = (i + 1) + '. ' + n + ' : 左[' + f(d.slice(0, 5)) + ']' + (d.length > 5 ? ' 右[' + f(d.slice(5, 10)) + ']' : '') + (akTxt ? ' 肩[' + akTxt + ']' : '');
         L.appendChild(o);
     });
     try { localStorage.setItem('armPoses', JSON.stringify(poses)); } catch (e) {}
@@ -1095,7 +1330,10 @@ function selIdx() { const v = document.getElementById('poseList').value; return 
 function recordPose() {
     if (!gotState) { alert('還沒收到 /joint_states'); return; }
     const n = (document.getElementById('signName').value || 'P') + (poses.length + 1);
-    if (n) { poses.push([n, cur.map(v => Math.round(v * 10) / 10)]); refreshList(); }
+    // 前 10 個 = Dynamixel，後面接 AK（左肩、右肩）；AK 沒讀到就存 null，播放時那顆維持原位
+    const ak = AK.map(k => (k.state && Date.now() - (k.t || 0) < 1000) ? Math.round(k.state[0] * R2D * 10) / 10 : null);
+    if (ak.some(v => v === null)) note('⚠ 有 AK 沒讀到，這個姿勢的肩膀不會記錄', 3000);
+    if (n) { poses.push([n, cur.map(v => Math.round(v * 10) / 10).concat(ak)]); refreshList(); }
 }
 function deletePose() { const i = selIdx(); if (i >= 0) { poses.splice(i, 1); refreshList(); } }
 function moveSel(d) {
@@ -1105,11 +1343,12 @@ function moveSel(d) {
     document.getElementById('poseList').value = j;
 }
 function needTorque() { if (!torque) alert('先按「上扭力」'); return torque; }
+function akTargets() { return AK.map((k, n) => parseFloat(akEl('akSl', n).value)); }
 function makeTraj(targets) {
     const T = Math.max(0.5, parseFloat(document.getElementById('moveTime').value) || 2) * 1000;
-    let start = sliders(), t0 = performance.now();
+    let start = sliders().concat(akTargets()), t0 = performance.now();
     return targets.map(tgt => {
-        const b = start.map((v, i) => (tgt[i] !== undefined ? tgt[i] : v));   // 舊姿勢少的關節：維持原位
+        const b = start.map((v, i) => (tgt[i] != null ? tgt[i] : v));   // 舊姿勢少的關節（或 AK 沒記錄）：維持原位
         const s = { t0, t1: t0 + T, a: start, b }; start = b; t0 += T + 300; return s;
     });
 }
@@ -1132,6 +1371,211 @@ function loadFile(inp) {
     inp.value = '';
 }
 
+
+// ───────── 手語庫 ─────────
+let SIGNS = [];   // [{ name, poses: [[label, vec]] }]，vec = 10 顆 Dynamixel + AK（左肩、右肩）
+try { SIGNS = JSON.parse(localStorage.getItem('armSigns')) || []; } catch (e) { SIGNS = []; }
+const sgSave = () => { try { localStorage.setItem('armSigns', JSON.stringify(SIGNS)); } catch (e) {} };
+const sgIdx = () => { const v = document.getElementById('signList').value; return v === '' ? -1 : +v; };
+const sgPIdx = () => { const v = document.getElementById('sgPoseList').value; return v === '' ? -1 : +v; };
+function sgRefresh(sel) {
+    const L = document.getElementById('signList'); L.innerHTML = '';
+    SIGNS.forEach((g, i) => { const o = document.createElement('option'); o.value = i; o.textContent = (i + 1) + '. ' + g.name + '（' + g.poses.length + ' 個姿勢）'; L.appendChild(o); });
+    if (sel !== undefined && sel >= 0 && sel < SIGNS.length) L.value = sel;
+    sgSave(); sgShowPoses();
+}
+function sgShowPoses(selPose) {
+    const i = sgIdx(), L = document.getElementById('sgPoseList'); L.innerHTML = '';
+    document.getElementById('sgTitle').textContent = i < 0 ? '（先選一個手語）' : '「' + SIGNS[i].name + '」';
+    if (i < 0) return;
+    const f = arr => arr.map(v => v == null ? '—' : (+v).toFixed(0)).join(',');
+    SIGNS[i].poses.forEach(([lab, d], j) => {
+        const o = document.createElement('option'); o.value = j;
+        const sg = segOf(SIGNS[i].poses[j]), MODE = { joint: '關節', line: '直線', arc: '弧線' };
+        const segTxt = j === 0 ? '起點' : '→' + MODE[sg.mode] + (sg.mode === 'arc' ? '(' + ({ u: '上', d: '下', f: '前', o: '外', i: '內' })[sg.dir] + sg.bulge + ')' : '') + ' ' + sg.sec + 's';
+        o.textContent = (j + 1) + '. [' + segTxt + '] ' + lab + '  左[' + f(d.slice(0, 5)) + '] 右[' + f(d.slice(5, 10)) + '] 肩[' + f(d.slice(10)) + ']' + (d.slice(10).some(v => v == null) ? ' ⚠ 肩膀沒記到' : '');
+        L.appendChild(o);
+    });
+    if (selPose !== undefined && selPose >= 0) L.value = selPose;
+}
+function sgAdd() {
+    const n = document.getElementById('sgNew').value.trim();
+    if (!n) { alert('先在左邊輸入手語名稱'); return; }
+    if (SIGNS.some(g => g.name === n)) { alert('已經有「' + n + '」了'); return; }
+    SIGNS.push({ name: n, poses: [] }); document.getElementById('sgNew').value = '';
+    sgRefresh(SIGNS.length - 1); note('已新增手語「' + n + '」，接著擺姿勢按「● 記錄目前姿勢」');
+}
+function sgRename() {
+    const i = sgIdx(), n = document.getElementById('sgNew').value.trim();
+    if (i < 0) { alert('先選一個手語'); return; }
+    if (!n) { alert('把新名字打在左邊的輸入框，再按「改名」'); return; }
+    SIGNS[i].name = n; document.getElementById('sgNew').value = ''; sgRefresh(i);
+}
+function sgDelete() {
+    const i = sgIdx(); if (i < 0) return;
+    if (!twoStep('sgDel' + i, '要刪除「' + SIGNS[i].name + '」整個手語')) return;
+    SIGNS.splice(i, 1); sgRefresh(Math.min(i, SIGNS.length - 1));
+}
+function sgVec() {
+    const ak = AK.map(k => (k.state && Date.now() - (k.t || 0) < 1000) ? Math.round(k.state[0] * R2D * 10) / 10 : null);
+    if (ak.some(v => v === null)) note('⚠ 有 AK 沒讀到，這個姿勢的肩膀不會記錄', 3000);
+    return cur.map(v => Math.round(v * 10) / 10).concat(ak);
+}
+function sgRecord() {
+    const i = sgIdx(); if (i < 0) { alert('先在左邊新增或選一個手語'); return; }
+    if (!gotState) { alert('還沒收到 /joint_states'); return; }
+    const g = SIGNS[i]; g.poses.push(['姿勢' + (g.poses.length + 1), sgVec()]);
+    sgRefresh(i); sgShowPoses(g.poses.length - 1);
+}
+function sgReplace() {
+    const i = sgIdx(), j = sgPIdx(); if (i < 0 || j < 0) { alert('先選手語和要取代的姿勢'); return; }
+    SIGNS[i].poses[j][1] = sgVec(); sgRefresh(i); sgShowPoses(j); note('已用目前姿勢取代 ' + SIGNS[i].poses[j][0]);
+}
+function sgMove(d) {
+    const i = sgIdx(), j = sgPIdx(), k = j + d; if (i < 0 || j < 0 || k < 0 || k >= SIGNS[i].poses.length) return;
+    const P = SIGNS[i].poses; [P[j], P[k]] = [P[k], P[j]]; sgRefresh(i); sgShowPoses(k);
+}
+function sgDelPose() { const i = sgIdx(), j = sgPIdx(); if (i < 0 || j < 0) return; SIGNS[i].poses.splice(j, 1); sgRefresh(i); sgShowPoses(Math.min(j, SIGNS[i].poses.length - 1)); }
+function sgTraj(targets, pauseMs) {
+    const T = Math.max(0.5, parseFloat(document.getElementById('sgSec').value) || 2) * 1000;
+    let start = sliders().concat(akTargets()), t0 = performance.now();
+    return targets.map((tgt, n) => {
+        const b = start.map((v, i) => (tgt[i] != null ? tgt[i] : v));
+        const seg = { t0, t1: t0 + T, a: start, b }; start = b; t0 += T + 300 + (pauseMs && pauseMs[n] ? pauseMs[n] : 0); return seg;
+    });
+}
+function sgReadyCheck() {
+    if (!needTorque()) return false;
+    const off = AK.filter(k => !k.on).map(k => ARMS[k.arm].name);
+    if (off.length && !twoStep('sgAK', off.join('、') + ' 的 AK 沒啟用，肩膀不會動')) return false;
+    return true;
+}
+function sgGoto() { const i = sgIdx(), j = sgPIdx(); if (i < 0 || j < 0 || !needTorque()) return; play = sgTraj([SIGNS[i].poses[j][1]]); }
+function sgExport() {
+    const blob = new Blob([JSON.stringify({ type: 'hatsuki-signs', joints: JOINTS, labels: LABELS, ak: AK.map(k => 'AK' + k.id), signs: SIGNS }, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'hatsuki_signs.json'; a.click();
+}
+function sgImport(inp) {
+    const f = inp.files[0]; if (!f) return;
+    f.text().then(t => {
+        const j = JSON.parse(t); let add = [];
+        if (j.signs) add = j.signs;                                            // 手語庫格式
+        else if (j.poses) add = [{ name: j.name || f.name.replace(/\.json$/, ''), poses: j.poses }];   // 舊的單一手語檔
+        add.forEach(g => { const k = SIGNS.findIndex(x => x.name === g.name); if (k >= 0) SIGNS[k] = g; else SIGNS.push(g); });
+        sgRefresh(SIGNS.length - 1); note('讀入 ' + add.length + ' 個手語');
+    });
+    inp.value = '';
+}
+
+// ───────── 手語 = 姿勢 → 姿勢，中間有軌跡 ─────────
+const SEG_DEF = { mode: 'joint', sec: 1.5, hold: 0.3, dir: 'u', bulge: 60 };
+const segOf = P => Object.assign({}, SEG_DEF, P[2] || {});
+function segUI() { document.getElementById('segArcBox').style.display = document.getElementById('segMode').value === 'arc' ? 'inline' : 'none'; }
+function segLoad() {
+    const i = sgIdx(), j = sgPIdx(); if (i < 0 || j < 0) return;
+    const sg = segOf(SIGNS[i].poses[j]);
+    document.getElementById('segTitle').textContent = j === 0 ? '第 1 個姿勢是起點（只用「到了停」）' : '從「' + SIGNS[i].poses[j - 1][0] + '」走到「' + SIGNS[i].poses[j][0] + '」的軌跡';
+    segMode.value = sg.mode; segSec.value = sg.sec; segHold.value = sg.hold; segDir.value = sg.dir; segBulge.value = sg.bulge; segUI();
+}
+function segApply() {
+    const i = sgIdx(), j = sgPIdx(); if (i < 0 || j < 0) { alert('先選手語和姿勢'); return; }
+    SIGNS[i].poses[j][2] = { mode: segMode.value, sec: Math.max(0.3, +segSec.value || 1.5), hold: Math.max(0, +segHold.value || 0),
+                             dir: segDir.value, bulge: +segBulge.value || 0 };
+    sgRefresh(i); sgShowPoses(j); segLoad(); note('已套用');
+}
+// 12 個數字（10 Dynamixel + AK）↔ 某隻手的關節角度
+function vecToQ(v, a) { const q = {}; ARMS[a].labels.forEach(l => q[l] = v[idxOf(l)]); const n = AK.findIndex(k => k.arm === a); q['AK' + ARMS[a].ak] = v[JOINTS.length + n]; return q; }
+function qIntoVec(v, q, a) { ARMS[a].labels.forEach(l => v[idxOf(l)] = q[l]); const n = AK.findIndex(k => k.arm === a); v[JOINTS.length + n] = q['AK' + ARMS[a].ak]; }
+function fillNull(v, prev) { return v.map((x, i) => x == null ? prev[i] : x); }
+const ease = s => s * s * (3 - 2 * s);
+// 一段：A → B，回傳 [[t(ms), vec], ...]（不含 t=0 那格）與警告
+function segFrames(A, B, sg) {
+    const N = Math.max(8, Math.round(sg.sec * 25)), out = [], warn = [];
+    const DV = { u: [0, 0, 1], d: [0, 0, -1], f: [1, 0, 0] };
+    const pathQ = {};
+    if (sg.mode !== 'joint') ARM_KEYS.forEach(a => {
+        const qa = vecToQ(A, a), qb = vecToQ(B, a), pa = fk(qa, a), pb = fk(qb, a);
+        const side = a === 'left' ? 1 : -1, dir = sg.dir === 'o' ? [0, side, 0] : sg.dir === 'i' ? [0, -side, 0] : DV[sg.dir];
+        if (Math.hypot(pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]) < 5 && sg.mode === 'line') return;   // 這隻手幾乎沒動
+        let seed = qa, maxErr = 0; const qs = [];
+        for (let k = 1; k <= N; k++) {
+            const s = ease(k / N), bump = sg.mode === 'arc' ? sg.bulge * Math.sin(Math.PI * s) : 0;
+            const tgt = [0, 1, 2].map(x => pa[x] + (pb[x] - pa[x]) * s + bump * dir[x]);
+            if (k === N) { qs.push(qb); break; }
+            const r = ik(tgt, seed, a); seed = r.q; maxErr = Math.max(maxErr, r.err); qs.push(r.q);
+        }
+        if (maxErr > 10) warn.push(ARMS[a].name + ' 軌跡有地方搆不到（差 ' + maxErr.toFixed(0) + ' mm），這段改用關節內插');
+        else pathQ[a] = qs;
+    });
+    for (let k = 1; k <= N; k++) {
+        const s = ease(k / N), v = A.map((x, i) => x + (B[i] - x) * s);
+        ARM_KEYS.forEach(a => { if (pathQ[a]) qIntoVec(v, pathQ[a][k - 1], a); });
+        out.push([sg.sec * 1000 * k / N, v]);
+    }
+    return { out, warn };
+}
+function signFrames(g, startVec, approachSec) {
+    let frames = [[0, startVec]], t = 0, prev = startVec, warns = [];
+    g.poses.forEach((P, j) => {
+        const B = fillNull(P[1], prev), sg = segOf(P);
+        const seg = j === 0 ? Object.assign({}, SEG_DEF, { mode: 'joint', sec: approachSec }) : sg;
+        const r = segFrames(prev, B, seg);
+        r.out.forEach(([dt, v]) => frames.push([t + dt, v])); t += seg.sec * 1000;
+        warns = warns.concat(r.warn.map(w => '第 ' + (j + 1) + ' 段：' + w));
+        if (sg.hold > 0) { t += sg.hold * 1000; frames.push([t, B]); }
+        prev = B;
+    });
+    return { frames, warns, T: t };
+}
+let sgRun = null;
+function curVec() { return sliders().concat(AK.map((k, n) => k.state ? k.state[0] * R2D : parseFloat(akEl('akSl', n).value))); }
+function sgBuild(list) {
+    let all = [], t = 0, start = curVec(), warns = [];
+    list.forEach((g, gi) => {
+        const r = signFrames(g, start, gi === 0 ? Math.max(0.5, +sgSec.value || 2) : 1.5);
+        r.frames.forEach(([dt, v]) => all.push([t + dt, v])); t += r.T + 1000;          // 手語之間停 1 秒
+        all.push([t, r.frames[r.frames.length - 1][1]]);
+        warns = warns.concat(r.warns.map(w => '「' + g.name + '」' + w)); start = r.frames[r.frames.length - 1][1];
+    });
+    return { frames: all, warns, T: t };
+}
+function sgPreview() {
+    const i = sgIdx(); if (i < 0 || !SIGNS[i].poses.length) { alert('先選一個有姿勢的手語'); return; }
+    const r = sgBuild([SIGNS[i]]);
+    document.getElementById('sgInfo').textContent = '「' + SIGNS[i].name + '」共 ' + SIGNS[i].poses.length + ' 個姿勢、約 ' + (r.T / 1000).toFixed(1) + ' 秒（含移到起點）。' +
+        (r.warns.length ? '　⚠ ' + r.warns.join('；') : '　✅ 所有軌跡都搆得到');
+    return r;
+}
+function sgStart(list) {
+    if (!sgReadyCheck()) return;
+    const r = sgBuild(list);
+    if (r.warns.length) document.getElementById('sgInfo').textContent = '⚠ ' + r.warns.join('；');
+    play = null; sgRun = { m: r.frames, t0: performance.now(), speed: parseFloat(sgSpeed.value) || 1 };
+}
+function sgPlay() {
+    const i = sgIdx(); if (i < 0) { alert('先選一個手語'); return; }
+    if (!SIGNS[i].poses.length) { alert('這個手語還沒有姿勢'); return; }
+    sgStart([SIGNS[i]]); note('▶ 播放「' + SIGNS[i].name + '」');
+}
+function sgPlayAll() {
+    const list = SIGNS.filter(g => g.poses.length); if (!list.length) { alert('還沒有任何手語'); return; }
+    sgStart(list); note('▶ 依序播放 ' + list.length + ' 個手語');
+}
+function sgTick() {
+    if (!sgRun) return false;
+    const S = sgRun, m = S.m, t = (performance.now() - S.t0) * S.speed;
+    let k = 0; while (k < m.length - 1 && m[k + 1][0] <= t) k++;
+    const a = m[k], b = m[Math.min(k + 1, m.length - 1)], f = b[0] > a[0] ? Math.min(1, (t - a[0]) / (b[0] - a[0])) : 0;
+    const v = a[1].map((x, i) => x + (b[1][i] - x) * f);
+    v.slice(0, JOINTS.length).forEach((x, i) => setSlider(i, x));
+    AK.forEach((kk, n) => { const x = v[JOINTS.length + n]; if (x != null && !isNaN(x) && kk.on) { akEl('akSl', n).value = x.toFixed(1); akEl('akNum', n).value = x.toFixed(1); } });
+    if (torque) send(sliders());
+    if (t >= m[m.length - 1][0]) { sgRun = null; note('播放完成'); }
+    return true;
+}
+
+sgRefresh(SIGNS.length ? 0 : -1);
+
 // ───────── 主迴圈 ─────────
 setInterval(() => {
     cur.forEach((v, i) => document.getElementById('cur' + i).textContent = '目前 ' + v.toFixed(1) + '°');
@@ -1144,6 +1588,7 @@ setInterval(() => {
     const now = performance.now();
     document.getElementById('fkNow').textContent = ARMS[flowArm()].name + ' ' + fmtP(fk(nowQ()));
     document.getElementById('fkBoth').textContent = '世界座標　' + ARM_KEYS.map(a => ARMS[a].name + ' ' + fmtP(fk(nowQ(a), a))).join('　');
+    ARM_KEYS.forEach(a => { const el = fe('fkNow', a); if (el) el.textContent = fmtP(fk(nowQ(a), a)); });
     if (flowTick()) {
         /* 正在跑 Start→Goal 流程 */
     } else if (play) {
@@ -1153,8 +1598,12 @@ setInterval(() => {
             let a = Math.min(1, Math.max(0, (now - seg.t0) / (seg.t1 - seg.t0)));
             a = a * a * (3 - 2 * a);
             const tgt = seg.a.map((s, i) => s + (seg.b[i] - s) * a);
-            tgt.forEach((v, i) => setSlider(i, v));
-            send(tgt);
+            tgt.slice(0, JOINTS.length).forEach((v, i) => setSlider(i, v));
+            AK.forEach((k, n) => {                              // 肩膀 AK：有啟用才跟著動
+                const v = tgt[JOINTS.length + n];
+                if (v != null && !isNaN(v) && k.on) { akEl('akSl', n).value = v.toFixed(1); akEl('akNum', n).value = v.toFixed(1); }
+            });
+            send(tgt.slice(0, JOINTS.length));
         }
     } else if (torque) {
         send(sliders());
@@ -1178,6 +1627,87 @@ setInterval(() => {
 }, RATE_MS);
 
 window.onload = function () { try { connectRos(); } catch (e) {} };
+</script>
+<script>
+// ───────── 模擬機器人：用 https 網址打開（GitHub Pages）或網址加 ?sim=1 時，不連真的機器人 ─────────
+(function () {
+    const SIM = location.protocol === 'https:' || /[?&]sim=1/.test(location.search);
+    if (!SIM || /[?&]sim=0/.test(location.search)) return;
+    const D2R = Math.PI / 180;
+    const subs = {};
+    const emit = (name, msg) => (subs[name] || []).forEach(cb => { try { cb(msg); } catch (e) {} });
+    // 10 顆 Dynamixel（joint1~10，對應 31~35、21~25）
+    const DX = {};
+    for (let i = 1; i <= 10; i++) DX['joint' + i] = { p: 0, tgt: 0 };
+    const DXL_LABEL = { joint1: '31', joint2: '32', joint3: '33', joint4: '34', joint5: '35',
+                        joint6: '21', joint7: '22', joint8: '23', joint9: '24', joint10: '25' };
+    const ton = {}; Object.values(DXL_LABEL).forEach(l => ton[l] = 0);
+    // 5 顆 AK：30 左肩、20 右肩、5/4/3 腰
+    const AKS = {};
+    [30, 20, 5, 4, 3].forEach(id => AKS[id] = { p: (Math.random() - 0.5) * 0.05, v: 0, t: 0, temp: 24 + Math.round(Math.random() * 3), on: false, tgt: 0, kp: 0 });
+
+    function service(name, data) {
+        let m;
+        if (name === '/torque') { Object.keys(ton).forEach(k => ton[k] = data ? 1 : 0);
+            if (data) Object.values(DX).forEach(d => d.tgt = d.p); return true; }
+        if ((m = name.match(/^\/dxl(\d+)\/torque$/))) { ton[m[1]] = data ? 1 : 0;
+            Object.keys(DXL_LABEL).forEach(j => { if (DXL_LABEL[j] === m[1]) DX[j].tgt = DX[j].p; }); return true; }
+        if ((m = name.match(/^\/ak(\d+)\/enable$/))) { const a = AKS[m[1]]; if (!a) return false;
+            a.on = !!data; a.tgt = a.p; return true; }
+        return true;
+    }
+    function publish(name, msg) {
+        let m;
+        if (name === '/joint_command') (msg.name || []).forEach((n, k) => {
+            if (DX[n] && ton[DXL_LABEL[n]]) DX[n].tgt = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, msg.position[k])); });
+        else if (name === '/estop') Object.values(AKS).forEach(a => a.on = false);
+        else if ((m = name.match(/^\/ak(\d+)\/command$/))) { const a = AKS[m[1]];
+            if (a && a.on) { a.tgt = msg.data[0]; a.kp = msg.data[2]; } }
+    }
+    const step = (cur, tgt, max) => cur + Math.max(-max, Math.min(max, tgt - cur));
+    setInterval(() => {
+        const dt = 0.05;
+        Object.values(DX).forEach(d => { d.p = step(d.p, d.tgt, 90 * D2R * dt); });
+        Object.values(AKS).forEach(a => {
+            const old = a.p;
+            if (a.on) a.p = step(a.p, a.tgt, 30 * D2R * dt);
+            a.v = (a.p - old) / dt; a.t = a.on ? (a.tgt - a.p) * Math.min(a.kp || 20, 50) * 0.1 : 0;
+        });
+        const names = [], pos = [], vel = [], eff = [];
+        Object.entries(DX).forEach(([n, d]) => { names.push(n); pos.push(d.p); vel.push(0); eff.push(0); });
+        Object.entries(AKS).forEach(([id, a]) => {
+            names.push('ak' + id); pos.push(a.p); vel.push(a.v); eff.push(a.t);
+            emit('/ak' + id + '/state', { data: [a.p, a.v, a.t, a.temp, a.on ? 1 : 0] });
+        });
+        emit('/joint_states', { name: names, position: pos, velocity: vel, effort: eff });
+        emit('/dxl_torque_state', { data: JSON.stringify(ton) });
+    }, 50);
+
+    function Ros() { this.h = {}; setTimeout(() => (this.h.connection || []).forEach(f => f()), 300); }
+    Ros.prototype.on = function (ev, f) { (this.h[ev] = this.h[ev] || []).push(f); };
+    Ros.prototype.close = function () {};
+    function Topic(o) { this.name = o.name; }
+    Topic.prototype.subscribe = function (cb) { (subs[this.name] = subs[this.name] || []).push(cb);
+        if (this.name === '/dxl_limits') setTimeout(() => cb({ data: JSON.stringify(Object.fromEntries(Object.values(DXL_LABEL).map(l => [l, [-90, 90]]))) }), 600); };
+    Topic.prototype.publish = function (msg) { publish(this.name, msg || {}); };
+    Topic.prototype.unsubscribe = function () {};
+    function Service(o) { this.name = o.name; }
+    Service.prototype.callService = function (req, ok, err) {
+        const r = service(this.name, req && req.data);
+        setTimeout(() => r ? ok && ok({ success: true, message: 'sim' }) : err && err('沒有這顆馬達'), 30);
+    };
+    window.ROSLIB = { Ros, Topic, Service, Message: function (m) { Object.assign(this, m); },
+                      ServiceRequest: function (m) { Object.assign(this, m); } };
+    const css = document.createElement('style');
+    css.textContent = 'body{background:#0b1416 !important;margin:0;font-family:"Noto Sans TC",system-ui,sans-serif}' +
+        'body > ul:first-of-type{display:none}#addressSelect,#addressSelect+script+button{display:none}' +
+        '#connected{white-space:nowrap}';
+    document.head.appendChild(css);
+    window.addEventListener('load', () => {
+        const c = document.getElementById('connected');
+        if (c) { c.textContent = '● 模擬'; c.title = '這個網址不會連到機器人，馬達的動作都是模擬的'; }
+    });
+})();
 </script>
 </body>
 </html>
